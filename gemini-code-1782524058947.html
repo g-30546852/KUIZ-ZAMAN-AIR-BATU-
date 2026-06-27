@@ -1,0 +1,1265 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Uji Minda AI - Zaman Air Batu</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --primary-ice: #e0f7fa;
+            --deep-blue: #0d47a1;
+            --neon-cyan: #00e5ff;
+            --accent-glow: rgba(0, 229, 255, 0.4);
+            --correct-green: #2ecc71;
+            --wrong-red: #e74c3c;
+            --glass-bg: rgba(255, 255, 255, 0.12);
+            --glass-border: rgba(255, 255, 255, 0.25);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #051937, #004d7a, #008793, #00bf72, #a8eb12);
+            background-size: 400% 400%;
+            animation: auroraGradient 20s ease infinite;
+            color: #fff;
+            min-height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+        }
+
+        @keyframes auroraGradient {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        #snow-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        .app-container {
+            position: relative;
+            z-index: 1;
+            width: 95vw;
+            max-width: 1400px;
+            height: 96vh;
+            margin: 2vh auto;
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            gap: 20px;
+        }
+
+        /* Left Side: Main Arena */
+        .game-arena {
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 24px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        /* Right Side: AI Monitor panel */
+        .ai-panel {
+            background: rgba(10, 25, 50, 0.5);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 24px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.4);
+        }
+
+        .camera-box {
+            position: relative;
+            width: 100%;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 3px solid var(--neon-cyan);
+            box-shadow: 0 0 15px var(--accent-glow);
+            aspect-ratio: 4/3;
+            background: #000;
+        }
+
+        #webcam {
+            display: none;
+        }
+
+        #output-canvas {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Natural mirroring */
+        }
+
+        /* UI Screens */
+        .screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            width: 100%;
+            text-align: center;
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+
+        .screen.active {
+            display: flex;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        h1 {
+            font-size: 2.8rem;
+            color: #fff;
+            text-shadow: 0 0 10px var(--neon-cyan), 0 0 20px var(--deep-blue);
+            margin-bottom: 5px;
+            letter-spacing: 2px;
+        }
+
+        .subtitle {
+            font-size: 1.2rem;
+            color: var(--primary-ice);
+            margin-bottom: 30px;
+            background: rgba(0,0,0,0.2);
+            padding: 5px 15px;
+            border-radius: 20px;
+        }
+
+        /* System Info Components */
+        .telemetry-row {
+            display: flex;
+            width: 100%;
+            justify-content: space-between;
+            background: rgba(255,255,255,0.05);
+            padding: 10px 15px;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            border-left: 4px solid var(--neon-cyan);
+        }
+
+        /* Gesture Prompt Icons Guide */
+        .gesture-guide-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            width: 100%;
+            margin-top: 10px;
+        }
+
+        .guide-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(255,255,255,0.08);
+            padding: 8px 12px;
+            border-radius: 12px;
+            font-size: 0.85rem;
+        }
+
+        .guide-icon {
+            font-size: 1.5rem;
+        }
+
+        /* Live Gesture HUD tracking ring */
+        .hud-gesture-circle {
+            width: 110px;
+            height: 110px;
+            border-radius: 50%;
+            border: 4px dashed var(--neon-cyan);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            margin: 10px 0;
+            position: relative;
+            background: rgba(0,0,0,0.2);
+        }
+
+        .hud-gesture-circle .val {
+            font-size: 2rem;
+            font-weight: bold;
+        }
+
+        .hud-gesture-circle .lbl {
+            font-size: 0.7rem;
+            color: var(--primary-ice);
+            text-transform: uppercase;
+        }
+
+        /* Countdown Loader Overlay */
+        .gesture-hold-progress {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            border: 4px solid var(--neon-cyan);
+            transform: rotate(-90deg);
+            clip-path: polygon(50% 50%, 50% 0%, 50% 0%, 50% 0%, 50% 0%, 50% 0%);
+            transition: clip-path 0.1s linear;
+        }
+
+        /* Question Layout */
+        .quiz-header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .progress-container {
+            flex-grow: 1;
+            margin: 0 20px;
+            background: rgba(255,255,255,0.1);
+            height: 14px;
+            border-radius: 7px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        .progress-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--neon-cyan), #00bf72);
+            transition: width 0.4s ease;
+        }
+
+        .timer-ring {
+            width: 65px;
+            height: 65px;
+            border-radius: 50%;
+            background: rgba(0,0,0,0.3);
+            border: 3px solid var(--neon-cyan);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.4rem;
+            font-weight: bold;
+        }
+
+        .timer-warn {
+            border-color: var(--wrong-red);
+            color: var(--wrong-red);
+            animation: pulse 0.5s infinite alternate;
+        }
+
+        @keyframes pulse {
+            from { transform: scale(1); } to { transform: scale(1.08); }
+        }
+
+        .question-card {
+            background: rgba(255,255,255,0.06);
+            border: 1px solid rgba(255,255,255,0.15);
+            padding: 25px;
+            border-radius: 20px;
+            width: 100%;
+            font-size: 1.6rem;
+            font-weight: 600;
+            margin-bottom: 25px;
+            text-align: left;
+            box-shadow: inset 0 0 20px rgba(255,255,255,0.05);
+        }
+
+        .options-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+            width: 100%;
+            flex-grow: 1;
+        }
+
+        .option-node {
+            background: rgba(255,255,255,0.08);
+            border: 2px solid rgba(255,255,255,0.15);
+            border-radius: 16px;
+            padding: 20px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            font-size: 1.25rem;
+            text-align: left;
+            position: relative;
+            transition: all 0.3s ease;
+        }
+
+        .option-node .badge {
+            background: var(--deep-blue);
+            border: 1px solid var(--neon-cyan);
+            width: 45px;
+            height: 45px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 1.2rem;
+            flex-shrink: 0;
+        }
+
+        .option-node.selected-track {
+            border-color: var(--neon-cyan);
+            background: rgba(0, 229, 255, 0.15);
+            box-shadow: 0 0 15px var(--accent-glow);
+        }
+
+        .option-node.correct-state {
+            border-color: var(--correct-green);
+            background: rgba(46, 204, 113, 0.25) !important;
+            animation: dynamicGlitch 0.3s ease;
+        }
+
+        .option-node.wrong-state {
+            border-color: var(--wrong-red);
+            background: rgba(231, 76, 60, 0.25) !important;
+        }
+
+        .shake-anim {
+            animation: structuralShake 0.4s ease-in-out;
+        }
+
+        @keyframes structuralShake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+
+        /* Feedback Screen Elements */
+        .feedback-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+            background: rgba(5, 20, 40, 0.85);
+            backdrop-filter: blur(10px);
+            border-radius: 24px;
+        }
+
+        .feedback-title {
+            font-size: 4rem;
+            font-weight: 800;
+            margin-bottom: 15px;
+        }
+
+        /* Keyboard and Leaderboard elements */
+        .leaderboard-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 1.1rem;
+        }
+
+        .leaderboard-table th, .leaderboard-table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .leaderboard-table th {
+            color: var(--neon-cyan);
+            font-weight: 600;
+        }
+
+        .leaderboard-container {
+            max-height: 250px;
+            overflow-y: auto;
+            width: 100%;
+            padding-right: 5px;
+        }
+
+        .vk-container {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 6px;
+            max-width: 600px;
+            margin-top: 15px;
+            background: rgba(0,0,0,0.2);
+            padding: 12px;
+            border-radius: 12px;
+        }
+
+        .vk-btn {
+            background: rgba(255,255,255,0.15);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white;
+            padding: 10px 5px;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 1rem;
+        }
+
+        .vk-btn:active {
+            background: var(--neon-cyan);
+            color: #000;
+        }
+
+        .vk-wide {
+            grid-column: span 2;
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        .name-input-display {
+            background: rgba(0,0,0,0.3);
+            border: 2px solid var(--neon-cyan);
+            padding: 10px 20px;
+            font-size: 1.8rem;
+            border-radius: 10px;
+            min-width: 250px;
+            height: 55px;
+            margin-bottom: 15px;
+            text-align: center;
+            letter-spacing: 2px;
+        }
+
+        .audio-ctrl-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid var(--glass-border);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 10px;
+            cursor: pointer;
+            z-index: 10;
+        }
+
+        /* Large Action Prompt Indicator */
+        .instruction-box {
+            background: rgba(0, 229, 255, 0.08);
+            border: 1px dashed var(--neon-cyan);
+            border-radius: 14px;
+            padding: 15px;
+            margin: 20px 0;
+            font-size: 1.1rem;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="snow-canvas"></canvas>
+    <button class="audio-ctrl-btn" onclick="toggleMute()">🔊 Muzik On</button>
+
+    <div class="app-container">
+        
+        <main class="game-arena" id="interactive-arena">
+            
+            <div id="feedback-overlay" class="feedback-overlay">
+                <div id="feedback-text" class="feedback-title">✅ Betul!</div>
+                <div id="feedback-subtext" style="font-size:1.4rem; color: var(--primary-ice);">Hebat! Sila buat isyarat 👍 untuk soalan seterusnya.</div>
+            </div>
+
+            <div id="screen-home" class="screen active">
+                <h1>UJI MINDA AI<br><span style="color: var(--neon-cyan);">ZAMAN AIR BATU</span></h1>
+                <p class="subtitle">Modul Pembelajaran Sejarah Tahun 4</p>
+                <div class="instruction-box">
+                    <p style="font-weight: 600; margin-bottom: 8px; color: var(--neon-cyan)">Panduan Segera Mula:</p>
+                    <p>Sila angkat genggaman tangan <span style="font-size:1.3rem">✊</span> (Fist) di hadapan kamera untuk memulakan pengembaraan sains purba anda!</p>
+                </div>
+                <div style="font-size:0.9rem; color: var(--primary-ice);">*Pastikan pencahayaan bilik anda mencukupi.</div>
+            </div>
+
+            <div id="screen-quiz" class="screen">
+                <div class="quiz-header">
+                    <div style="font-weight: bold; font-size: 1.2rem;">Soalan: <span id="txt-q-number">1/10</span></div>
+                    <div class="progress-container">
+                        <div id="quiz-progress" class="progress-bar"></div>
+                    </div>
+                    <div id="quiz-timer" class="timer-ring">30</div>
+                </div>
+
+                <div id="question-box" class="question-card">
+                    Memuatkan soalan...
+                </div>
+
+                <div id="options-holder" class="options-grid">
+                    </div>
+                
+                <div style="margin-top: 15px; font-size:1rem; color: var(--primary-ice); display:flex; gap:10px; align-items:center;">
+                    <span>Petunjuk Isyarat:</span>
+                    <span style="background:rgba(0,0,0,0.2); padding:4px 8px; border-radius:8px">☝️=A</span>
+                    <span style="background:rgba(0,0,0,0.2); padding:4px 8px; border-radius:8px">✌️=B</span>
+                    <span style="background:rgba(0,0,0,0.2); padding:4px 8px; border-radius:8px">🤟=C</span>
+                    <span style="background:rgba(0,0,0,0.2); padding:4px 8px; border-radius:8px">🖐️=D</span>
+                </div>
+            </div>
+
+            <div id="screen-score" class="screen">
+                <h1>Tamat Permainan!</h1>
+                <p class="subtitle">Keputusan Pengembaraan Zaman Air Batu Anda</p>
+                
+                <div style="font-size: 1.5rem; margin-bottom: 10px;">Skor Akhir Anda:</div>
+                <div id="final-score-val" style="font-size: 4.5rem; font-weight: 900; color: var(--neon-cyan); margin-bottom: 15px; text-shadow: 0 0 20px var(--accent-glow);">0</div>
+                
+                <div id="name-entry-zone" style="width:100%; display:flex; flex-direction:column; align-items:center;">
+                    <p style="margin-bottom:10px;">Masukkan nama anda untuk papan pendahulu:</p>
+                    <div id="vk-display" class="name-input-display"></div>
+                    
+                    <div class="vk-container" id="virtual-keyboard"></div>
+                </div>
+            </div>
+
+            <div id="screen-leaderboard" class="screen">
+                <h1>🏆 PAPAN PENDAHULU</h1>
+                <p class="subtitle">Top 10 Jaguh Zaman Air Batu</p>
+                
+                <div class="leaderboard-container">
+                    <table class="leaderboard-table">
+                        <thead>
+                            <tr>
+                                <th>Kedudukan</th>
+                                <th>Nama Jaguh</th>
+                                <th>Skor</th>
+                                <th>Tarikh</th>
+                            </tr>
+                        </thead>
+                        <tbody id="leaderboard-rows">
+                            </tbody>
+                    </table>
+                </div>
+
+                <div class="instruction-box" style="margin-top:15px; width:100%;">
+                    Angkat tapak tangan terbuka <span style="font-size:1.3rem">👋</span> (5 Jari) untuk Tetapkan Semula Permainan.
+                </div>
+            </div>
+
+        </main>
+
+        <aside class="ai-panel">
+            <h2 style="font-size: 1.1rem; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">Monitor AI Pengesan</h2>
+            
+            <div class="camera-box">
+                <video id="webcam" autoplay playsinline></video>
+                <canvas id="output-canvas"></canvas>
+            </div>
+
+            <div class="telemetry-row">
+                <span>Status Kamera:</span>
+                <span id="tel-cam-status" style="color: var(--wrong-red)">Menghubung...</span>
+            </div>
+            
+            <div class="telemetry-row">
+                <span>Kadar Bingkai (FPS):</span>
+                <span id="tel-fps" style="color: var(--neon-cyan)">0</span>
+            </div>
+
+            <div class="hud-gesture-circle">
+                <div id="gesture-lock-progress" class="gesture-hold-progress"></div>
+                <div id="hud-gesture-val" class="val">❔</div>
+                <div id="hud-gesture-lbl" class="lbl">Mencari...</div>
+            </div>
+
+            <div class="telemetry-row" style="background: rgba(0, 229, 255, 0.1);">
+                <span>Skor Semasa:</span>
+                <span id="tel-score" style="font-weight: bold; color: yellow;">0</span>
+            </div>
+
+            <div class="gesture-guide-grid">
+                <div class="guide-item"><span class="guide-icon">✊</span><span>Mula (Fist)</span></div>
+                <div class="guide-item"><span class="guide-icon">☝️</span><span>Jawapan A</span></div>
+                <div class="guide-item"><span class="guide-icon">✌️</span><span>Jawapan B</span></div>
+                <div class="guide-item"><span class="guide-icon">🤟</span><span>Jawapan C</span></div>
+                <div class="guide-item"><span class="guide-icon">🖐️</span><span>Jawapan D</span></div>
+                <div class="guide-item"><span class="guide-icon">👍</span><span>Seterusnya</span></div>
+                <div class="guide-item"><span class="guide-icon">👋</span><span>Semula</span></div>
+            </div>
+        </aside>
+
+    </div>
+
+    <script>
+        /**
+         * GLOBAL GAME ARCHITECTURE CONFIGURATION
+         */
+        const QUESTIONS_BANK = [
+            { q: "Apakah maksud Zaman Air Batu?", a: ["Zaman di mana bumi dilitupi ais tebal", "Zaman dinosaur", "Zaman gunung berapi", "Zaman manusia moden"], correct: 0 },
+            { q: "Apakah nama proses pencairan ais?", a: ["Penyejatan", "Pengglasieran", "Hakisan", "Pembekuan"], correct: 1 },
+            { q: "Mengapakah proses pengglasieran berlaku?", a: ["Hujan lebat", "Gempa bumi", "Peningkatan suhu bumi", "Angin kuat"], correct: 2 },
+            { q: "Apakah kesan pencairan ais?", a: ["Paras air laut meningkat", "Paras air laut menurun", "Gunung bertambah tinggi", "Hutan menjadi sejuk"], correct: 0 },
+            { q: "Apa yang berlaku apabila paras air laut meningkat?", a: ["Daratan bertambah", "Daratan berkurang", "Gunung bertambah", "Sungai mengering"], correct: 1 },
+            { q: "Mengapakah dataran berkurang pada Epok Holosen?", a: ["Dilitupi salji", "Ditenggelami air", "Diselaputi lava", "Diliputi pasir"], correct: 1 },
+            { q: "Pada epok manakah suhu bumi paling sejuk?", a: ["Holosen", "Pleistosen", "Jurassic", "Triassic"], correct: 1 },
+            { q: "Pada epok manakah kita berada sekarang?", a: ["Pleistosen", "Holosen", "Jurassic", "Devonian"], correct: 1 },
+            { q: "Apakah ciri mamot yang membolehkannya hidup pada Zaman Air Batu?", a: ["Berbulu tebal", "Bersayap", "Berkaki panjang", "Bernafas dalam air"], correct: 0 },
+            { q: "Mengapakah Smilodon pupus?", a: ["Diburu dinosaur", "Perubahan suhu bumi", "Gunung berapi", "Gempa bumi"], correct: 1 }
+        ];
+
+        let internalGameState = {
+            currentScreen: 'home',
+            score: 0,
+            currentQuestionIdx: 0,
+            activeQuestionData: null, 
+            runtimeOptionsOrder: [], 
+            isOptionLocked: false,
+            timerVal: 30,
+            timerIntervalId: null,
+            playerName: ""
+        };
+
+        let aiTrackingState = {
+            lastDetectedGesture: "NONE",
+            stableGesture: "NONE",
+            stableDurationMs: 0,
+            lastFrameTimestamp: performance.now(),
+            fps: 0
+        };
+
+        const REQUISITE_HOLD_TIME_MS = 1000; 
+        let muteAudio = false;
+        let audioCtxInstance = null;
+
+        // UI Element Cache mapping
+        const domNodes = {
+            snowCanvas: document.getElementById('snow-canvas'),
+            webcam: document.getElementById('webcam'),
+            outCanvas: document.getElementById('output-canvas'),
+            hudGestureVal: document.getElementById('hud-gesture-val'),
+            hudGestureLbl: document.getElementById('hud-gesture-lbl'),
+            hudProgressRing: document.getElementById('gesture-lock-progress'),
+            telCamStatus: document.getElementById('tel-cam-status'),
+            telFps: document.getElementById('tel-fps'),
+            telScore: document.getElementById('tel-score'),
+            txtQNumber: document.getElementById('txt-q-number'),
+            quizProgress: document.getElementById('quiz-progress'),
+            quizTimer: document.getElementById('quiz-timer'),
+            questionBox: document.getElementById('question-box'),
+            optionsHolder: document.getElementById('options-holder'),
+            feedbackOverlay: document.getElementById('feedback-overlay'),
+            feedbackText: document.getElementById('feedback-text'),
+            feedbackSubtext: document.getElementById('feedback-subtext'),
+            finalScoreVal: document.getElementById('final-score-val'),
+            vkDisplay: document.getElementById('vk-display'),
+            vkContainer: document.getElementById('virtual-keyboard'),
+            leaderboardRows: document.getElementById('leaderboard-rows'),
+            interactiveArena: document.getElementById('interactive-arena')
+        };
+
+        const ctxOut = domNodes.outCanvas.getContext('2d');
+
+        /**
+         * PROCEDURAL AUDIO SYNTHESIZER ENGINE (Web Audio API)
+         * Generates custom game sounds on-the-fly without needing hosted file URLs.
+         */
+        function initAudioContext() {
+            if (!audioCtxInstance) {
+                audioCtxInstance = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playSynthesizedSound(type) {
+            if (muteAudio) return;
+            initAudioContext();
+            const osc = audioCtxInstance.createOscillator();
+            const gain = audioCtxInstance.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtxInstance.destination);
+
+            const now = audioCtxInstance.currentTime;
+
+            if (type === 'correct') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(523.25, now); // C5
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.15); // A5
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(180, now);
+                osc.frequency.linearRampToValueAtTime(90, now + 0.25);
+                gain.gain.setValueAtTime(0.4, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            } else if (type === 'victory') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(392, now); // G4
+                osc.frequency.setValueAtTime(523.25, now + 0.1); // C5
+                osc.frequency.setValueAtTime(659.25, now + 0.2); // E5
+                osc.frequency.setValueAtTime(783.99, now + 0.3); // G5
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
+                osc.start(now);
+                osc.stop(now + 0.6);
+            } else if (type === 'click') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(600, now);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            }
+        }
+
+        function toggleMute() {
+            muteAudio = !muteAudio;
+            document.querySelector('.audio-ctrl-btn').innerText = muteAudio ? "🔇 Muzik Off" : "🔊 Muzik On";
+        }
+
+        /**
+         * VISUAL FX ENVIRONMENT (Snow Particles Canvas Loop)
+         */
+        const particleArray = [];
+        function initSnowEngine() {
+            const resize = () => {
+                domNodes.snowCanvas.width = window.innerWidth;
+                domNodes.snowCanvas.height = window.innerHeight;
+            };
+            window.addEventListener('resize', resize);
+            resize();
+
+            for (let i = 0; i < 65; i++) {
+                particleArray.push({
+                    x: Math.random() * domNodes.snowCanvas.width,
+                    y: Math.random() * domNodes.snowCanvas.height,
+                    r: Math.random() * 4 + 1,
+                    d: Math.random() * 50,
+                    speed: Math.random() * 1.5 + 0.5
+                });
+            }
+            animateSnow();
+        }
+
+        function animateSnow() {
+            const ctxSnow = domNodes.snowCanvas.getContext('2d');
+            ctxSnow.clearRect(0, 0, domNodes.snowCanvas.width, domNodes.snowCanvas.height);
+            ctxSnow.fillStyle = "rgba(255, 255, 255, 0.65)";
+            ctxSnow.beginPath();
+            for (let i = 0; i < particleArray.length; i++) {
+                const p = particleArray[i];
+                ctxSnow.moveTo(p.x, p.y);
+                ctxSnow.arc(p.x, p.y, p.r, 0, Math.PI * 2, true);
+
+                p.y += p.speed;
+                p.x += Math.sin(p.d / 10) * 0.5;
+
+                if (p.y > domNodes.snowCanvas.height) {
+                    particleArray[i] = { ...p, x: Math.random() * domNodes.snowCanvas.width, y: 0 };
+                }
+            }
+            ctxSnow.fill();
+            requestAnimationFrame(animateSnow);
+        }
+
+        /**
+         * CORE STATE MACHINE DISPATCHER
+         */
+        function switchScreen(screenTarget) {
+            internalGameState.currentScreen = screenTarget;
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            
+            const selectedScreenNode = document.getElementById(`screen-${screenTarget}`);
+            if (selectedScreenNode) selectedScreenNode.classList.add('active');
+
+            if (screenTarget === 'quiz') {
+                setupQuizEngine();
+            } else if (screenTarget === 'score') {
+                clearInterval(internalGameState.timerIntervalId);
+                domNodes.finalScoreVal.innerText = internalGameState.score;
+                buildVirtualKeyboard();
+            } else if (screenTarget === 'leaderboard') {
+                renderLeaderboardTable();
+            }
+        }
+
+        /**
+         * QUIZ LOGIC CONTROLLER FUNCTIONS
+         */
+        function setupQuizEngine() {
+            internalGameState.score = 0;
+            internalGameState.currentQuestionIdx = 0;
+            domNodes.telScore.innerText = "0";
+            serveQuestion();
+        }
+
+        function serveQuestion() {
+            domNodes.feedbackOverlay.style.display = "none";
+            internalGameState.isOptionLocked = false;
+            
+            let rawQuestion = QUESTIONS_BANK[internalGameState.currentQuestionIdx];
+            internalGameState.activeQuestionData = rawQuestion;
+
+            // Generate randomized dynamic mappings
+            let indices = [0, 1, 2, 3];
+            indices.sort(() => Math.random() - 0.5);
+            internalGameState.runtimeOptionsOrder = indices;
+
+            // Update UI telemetry metrics
+            domNodes.txtQNumber.innerText = `${internalGameState.currentQuestionIdx + 1} / ${QUESTIONS_BANK.length}`;
+            domNodes.quizProgress.style.width = `${((internalGameState.currentQuestionIdx) / QUESTIONS_BANK.length) * 100}%`;
+            domNodes.questionBox.innerText = rawQuestion.q;
+
+            // Paint Options Container
+            domNodes.optionsHolder.innerHTML = "";
+            const labels = ["A", "B", "C", "D"];
+            indices.forEach((shuffledIdx, currentUiPos) => {
+                const node = document.createElement('div');
+                node.className = 'option-node';
+                node.id = `opt-node-${currentUiPos}`;
+                node.innerHTML = `
+                    <div class="badge">${labels[currentUiPos]}</div>
+                    <div>${rawQuestion.a[shuffledIdx]}</div>
+                `;
+                domNodes.optionsHolder.appendChild(node);
+            });
+
+            startQuestionCountdown();
+        }
+
+        function startQuestionCountdown() {
+            clearInterval(internalGameState.timerIntervalId);
+            internalGameState.timerVal = 30;
+            domNodes.quizTimer.innerText = internalGameState.timerVal;
+            domNodes.quizTimer.classList.remove('timer-warn');
+
+            internalGameState.timerIntervalId = setInterval(() => {
+                internalGameState.timerVal--;
+                domNodes.quizTimer.innerText = internalGameState.timerVal;
+                
+                if (internalGameState.timerVal <= 7) {
+                    domNodes.quizTimer.classList.add('timer-warn');
+                }
+                if (internalGameState.timerVal <= 0) {
+                    clearInterval(internalGameState.timerIntervalId);
+                    handleTimeoutTrigger();
+                }
+            }, 1000);
+        }
+
+        function processAnswerSelection(selectedUiIdx) {
+            if (internalGameState.isOptionLocked) return;
+            internalGameState.isOptionLocked = true;
+            clearInterval(internalGameState.timerIntervalId);
+
+            const chosenRealDataIdx = internalGameState.runtimeOptionsOrder[selectedUiIdx];
+            const correctRealDataIdx = internalGameState.activeQuestionData.correct;
+
+            // Highlight chosen node track visually
+            document.getElementById(`opt-node-${selectedUiIdx}`).classList.add('selected-track');
+
+            setTimeout(() => {
+                // Reveal evaluation results
+                let exactUiPositionOfCorrectAnswer = internalGameState.runtimeOptionsOrder.indexOf(correctRealDataIdx);
+                
+                document.getElementById(`opt-node-${exactUiPositionOfCorrectAnswer}`).classList.add('correct-state');
+
+                if (chosenRealDataIdx === correctRealDataIdx) {
+                    internalGameState.score += 10;
+                    domNodes.telScore.innerText = internalGameState.score;
+                    executeScreenVisualFeedback(true, exactUiPositionOfCorrectAnswer);
+                } else {
+                    document.getElementById(`opt-node-${selectedUiIdx}`).classList.add('wrong-state');
+                    domNodes.interactiveArena.classList.add('shake-anim');
+                    setTimeout(() => domNodes.interactiveArena.classList.remove('shake-anim'), 400);
+                    executeScreenVisualFeedback(false, exactUiPositionOfCorrectAnswer);
+                }
+            }, 700);
+        }
+
+        function handleTimeoutTrigger() {
+            internalGameState.isOptionLocked = true;
+            const correctRealDataIdx = internalGameState.activeQuestionData.correct;
+            let exactUiPositionOfCorrectAnswer = internalGameState.runtimeOptionsOrder.indexOf(correctRealDataIdx);
+            document.getElementById(`opt-node-${exactUiPositionOfCorrectAnswer}`).classList.add('correct-state');
+            
+            executeScreenVisualFeedback(null, exactUiPositionOfCorrectAnswer);
+        }
+
+        function executeScreenVisualFeedback(isCorrect, correctUiIdx) {
+            const labels = ["A", "B", "C", "D"];
+            if (isCorrect === true) {
+                domNodes.feedbackText.innerHTML = "✅ BETUL!";
+                domNodes.feedbackText.style.color = "var(--correct-green)";
+                domNodes.feedbackSubtext.innerText = "Syabas! Hebat sekali. Teruskan usaha anda.";
+                playSynthesizedSound('correct');
+            } else if (isCorrect === false) {
+                domNodes.feedbackText.innerHTML = "❌ SALAH";
+                domNodes.feedbackText.style.color = "var(--wrong-red)";
+                domNodes.feedbackSubtext.innerText = `Jawapan tepat ialah pilihan [ ${labels[correctUiIdx]} ]`;
+                playSynthesizedSound('wrong');
+            } else {
+                domNodes.feedbackText.innerHTML = "⏰ MASA TAMAT!";
+                domNodes.feedbackText.style.color = "yellow";
+                domNodes.feedbackSubtext.innerText = `Sila peka dengan masa. Jawapan tepat ialah [ ${labels[correctUiIdx]} ]`;
+                playSynthesizedSound('wrong');
+            }
+            
+            domNodes.feedbackOverlay.style.display = "flex";
+        }
+
+        function advanceToNextQuestion() {
+            internalGameState.currentQuestionIdx++;
+            if (internalGameState.currentQuestionIdx < QUESTIONS_BANK.length) {
+                serveQuestion();
+            } else {
+                playSynthesizedSound('victory');
+                switchScreen('score');
+            }
+        }
+
+        /**
+         * VIRTUAL KEYBOARD SYSTEM & LOCAL STORAGE LEADERBOARD
+         */
+        function buildVirtualKeyboard() {
+            internalGameState.playerName = "";
+            domNodes.vkDisplay.innerText = "_____";
+            const characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+            domNodes.vkContainer.innerHTML = "";
+
+            characters.forEach(char => {
+                const btn = document.createElement('button');
+                btn.className = "vk-btn";
+                btn.innerText = char;
+                btn.onclick = () => {
+                    if (internalGameState.playerName.length < 10) {
+                        internalGameState.playerName += char;
+                        domNodes.vkDisplay.innerText = internalGameState.playerName;
+                    }
+                    playSynthesizedSound('click');
+                };
+                domNodes.vkContainer.appendChild(btn);
+            });
+
+            // Backspace Key Functionality
+            const backspaceBtn = document.createElement('button');
+            backspaceBtn.className = "vk-btn vk-wide";
+            backspaceBtn.innerText = "Padam";
+            backspaceBtn.onclick = () => {
+                internalGameState.playerName = internalGameState.playerName.slice(0, -1);
+                domNodes.vkDisplay.innerText = internalGameState.playerName || "_____";
+                playSynthesizedSound('click');
+            };
+            domNodes.vkContainer.appendChild(backspaceBtn);
+
+            // Submit Key Functionality
+            const submitBtn = document.createElement('button');
+            submitBtn.className = "vk-btn vk-wide";
+            submitBtn.style.background = "var(--neon-cyan)";
+            submitBtn.style.color = "#000";
+            submitBtn.innerText = "Simpan";
+            submitBtn.onclick = () => {
+                if (!internalGameState.playerName.trim()) return;
+                saveLeaderboardPayload(internalGameState.playerName.trim(), internalGameState.score);
+                playSynthesizedSound('victory');
+                switchScreen('leaderboard');
+            };
+            domNodes.vkContainer.appendChild(submitBtn);
+        }
+
+        function saveLeaderboardPayload(name, score) {
+            let data = JSON.parse(localStorage.getItem('ice_age_lb')) || [];
+            data.push({
+                name: name,
+                score: score,
+                date: new Date().toLocaleDateString('ms-MY')
+            });
+            data.sort((a, b) => b.score - a.score);
+            data = data.slice(0, 10); // Clamp to Top 10 records
+            localStorage.setItem('ice_age_lb', JSON.stringify(data));
+        }
+
+        function renderLeaderboardTable() {
+            let data = JSON.parse(localStorage.getItem('ice_age_lb')) || [];
+            domNodes.leaderboardRows.innerHTML = "";
+            
+            if (data.length === 0) {
+                domNodes.leaderboardRows.innerHTML = `<tr><td colspan="4" style="text-align:center;">Tiada rekod lagi. Jom jadi yang pertama!</td></tr>`;
+                return;
+            }
+
+            data.forEach((entry, index) => {
+                const tr = document.createElement('tr');
+                let medal = index === 0 ? "🥇 " : index === 1 ? "🥈 " : index === 2 ? "🥉 " : "";
+                tr.innerHTML = `
+                    <td>${medal}${index + 1}</td>
+                    <td style="font-weight:bold; color: ${index === 0 ? 'yellow' : '#fff'}">${entry.name}</td>
+                    <td style="color:var(--neon-cyan)">${entry.score}</td>
+                    <td style="font-size:0.85rem; color:#aaa;">${entry.date}</td>
+                `;
+                domNodes.leaderboardRows.appendChild(tr);
+            });
+        }
+
+        function resetWholeGameCycle() {
+            internalGameState.score = 0;
+            internalGameState.currentQuestionIdx = 0;
+            domNodes.telScore.innerText = "0";
+            switchScreen('home');
+        }
+
+        /**
+         * COMPUTER VISION MODEL HANDLING & HEURISTIC MACHINE GESTURE INTERPRETER
+         */
+        function evaluateHandLandmarks(landmarks) {
+            // Finger tip and joint base mappings
+            const fingerTips = [8, 12, 16, 20];
+            const fingerPips = [6, 10, 14, 18];
+            let openFingersCount = 0;
+
+            // Evaluate standard 4 fingers
+            for (let i = 0; i < 4; i++) {
+                if (landmarks[fingerTips[i]].y < landmarks[fingerPips[i]].y) {
+                    openFingersCount++;
+                }
+            }
+
+            // Custom thumb processing heuristic (relative to hand orientation)
+            // Evaluates horizontal distance from thumb tip to MCP base joint
+            const isThumbOpen = Math.abs(landmarks[4].x - landmarks[2].x) > 0.045 && (landmarks[4].y < landmarks[3].y);
+
+            // Determine final macro-gesture category
+            // Closed fist state
+            if (openFingersCount === 0 && !isThumbOpen) {
+                return "FIST";
+            }
+            
+            // Single index answer gesture
+            if (openFingersCount === 1 && landmarks[8].y < landmarks[6].y) {
+                return "1_FINGER";
+            }
+            
+            // Victory or two fingers gesture
+            if (openFingersCount === 2 && landmarks[8].y < landmarks[6].y && landmarks[12].y < landmarks[10].y) {
+                return "2_FINGERS";
+            }
+            
+            // Three fingers gesture
+            if (openFingersCount === 3 && landmarks[16].y > landmarks[14].y) {
+                return "3_FINGERS";
+            }
+            
+            // Four fingers gesture
+            if (openFingersCount === 4 && !isThumbOpen) {
+                return "4_FINGERS";
+            }
+            
+            // Complete open palm restart state
+            if (openFingersCount === 4 && isThumbOpen) {
+                return "OPEN_PALM";
+            }
+            
+            // Thumb only up navigational posture
+            if (openFingersCount === 0 && landmarks[4].y < landmarks[3].y && landmarks[3].y < landmarks[2].y) {
+                return "THUMBS_UP";
+            }
+
+            return "UNKNOWN";
+        }
+
+        function updateTelemetryHUD(gesture) {
+            const mappings = {
+                "NONE": { emoji: "❔", text: "Mencari Tangan" },
+                "UNKNOWN": { emoji: "🤔", text: "Isyarat Kabur" },
+                "FIST": { emoji: "✊", text: "Genggam (Mula)" },
+                "1_FINGER": { emoji: "☝️", text: "Isyarat Pilihan A" },
+                "2_FINGERS": { emoji: "✌️", text: "Isyarat Pilihan B" },
+                "3_FINGERS": { emoji: "🤟", text: "Isyarat Pilihan C" },
+                "4_FINGERS": { emoji: "🖐️", text: "Isyarat Pilihan D" },
+                "THUMBS_UP": { emoji: "👍", text: "Seterusnya" },
+                "OPEN_PALM": { emoji: "👋", text: "Buka (Semula)" }
+            };
+
+            let data = mappings[gesture] || mappings["UNKNOWN"];
+            domNodes.hudGestureVal.innerText = data.emoji;
+            domNodes.hudGestureLbl.innerText = data.text;
+        }
+
+        function handleStabilityProgressRing(progressRatio) {
+            let angle = progressRatio * 360;
+            if (angle >= 360) angle = 360;
+            
+            let clipPathStr = "";
+            if (angle <= 45) {
+                clipPathStr = `polygon(50% 50%, 50% 0%, ${50 + Math.tan(angle * Math.PI / 180) * 50}% 0%)`;
+            } else if (angle <= 135) {
+                clipPathStr = `polygon(50% 50%, 50% 0%, 100% 0%, 100% ${50 + Math.tan((angle - 90) * Math.PI / 180) * 50}%)`;
+            } else if (angle <= 225) {
+                clipPathStr = `polygon(50% 50%, 50% 0%, 100% 0%, 100% 100%, ${50 - Math.tan((angle - 180) * Math.PI / 180) * 50}% 100%)`;
+            } else if (angle <= 315) {
+                clipPathStr = `polygon(50% 50%, 50% 0%, 100% 0%, 100% 100%, 0% 100%, 0% ${50 - Math.tan((angle - 270) * Math.PI / 180) * 50}%)`;
+            } else {
+                clipPathStr = `polygon(50% 50%, 50% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${50 + Math.tan((angle - 360) * Math.PI / 180) * 50}% 0%)`;
+            }
+            
+            domNodes.hudProgressRing.style.clipPath = clipPathStr;
+        }
+
+        /**
+         * ACTION MACHINE MATRIX
+         * Maps steady visual gestures to UI flow actions based on screen context.
+         */
+        function executeValidatedGestureAction(verifiedGesture) {
+            let activeCtx = internalGameState.currentScreen;
+
+            if (activeCtx === 'home' && verifiedGesture === 'FIST') {
+                switchScreen('quiz');
+            } 
+            else if (activeCtx === 'quiz') {
+                if (!internalGameState.isOptionLocked) {
+                    if (verifiedGesture === '1_FINGER') processAnswerSelection(0);
+                    else if (verifiedGesture === '2_FINGERS') processAnswerSelection(1);
+                    else if (verifiedGesture === '3_FINGERS') processAnswerSelection(2);
+                    else if (verifiedGesture === '4_FINGERS') processAnswerSelection(3);
+                } else {
+                    // Option is locked, waiting for confirmation gesture
+                    if (verifiedGesture === 'THUMBS_UP') {
+                        advanceToNextQuestion();
+                    }
+                }
+            } 
+            else if (activeCtx === 'leaderboard' && verifiedGesture === 'OPEN_PALM') {
+                resetWholeGameCycle();
+            }
+        }
+
+        /**
+         * ON-FRAME CALLBACK PROCESSING LOOP
+         */
+        function onFrameResultsHandicraft(results) {
+            // Performance Frame Analysis
+            let nowTime = performance.now();
+            aiTrackingState.fps = Math.round(1000 / (nowTime - aiTrackingState.lastFrameTimestamp));
+            aiTrackingState.lastFrameTimestamp = nowTime;
+            domNodes.telFps.innerText = aiTrackingState.fps;
+
+            // Render camera frame viewport backplane
+            ctxOut.save();
+            ctxOut.clearRect(0, 0, domNodes.outCanvas.width, domNodes.outCanvas.height);
+            ctxOut.drawImage(results.image, 0, 0, domNodes.outCanvas.width, domNodes.outCanvas.height);
+
+            let detectedRaw = "NONE";
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                // Focus parsing exclusively on the primary hand detected
+                let landmarks = results.multiHandLandmarks[0];
+                detectedRaw = evaluateHandLandmarks(landmarks);
+                
+                // Draw skeleton joints natively using standard high-contrast neon styling
+                ctxOut.fillStyle = "rgba(0, 229, 255, 0.9)";
+                ctxOut.strokeStyle = "#ffffff";
+                ctxOut.lineWidth = 3;
+
+                // Simple structural link mapping representation
+                for (let i = 0; i < landmarks.length; i++) {
+                    let pt = landmarks[i];
+                    ctxOut.beginPath();
+                    ctxOut.arc(pt.x * domNodes.outCanvas.width, pt.y * domNodes.outCanvas.height, 5, 0, 2 * Math.PI);
+                    ctxOut.fill();
+                }
+            }
+
+            aiTrackingState.lastDetectedGesture = detectedRaw;
+            updateTelemetryHUD(detectedRaw);
+
+            // Time Stability Pipeline Filtering
+            if (detectedRaw !== "NONE" && detectedRaw !== "UNKNOWN") {
+                if (detectedRaw === aiTrackingState.stableGesture) {
+                    aiTrackingState.stableDurationMs += (1000 / aiTrackingState.fps);
+                } else {
+                    aiTrackingState.stableGesture = detectedRaw;
+                    aiTrackingState.stableDurationMs = 0;
+                }
+
+                let fillRatio = aiTrackingState.stableDurationMs / REQUISITE_HOLD_TIME_MS;
+                handleStabilityProgressRing(fillRatio);
+
+                if (aiTrackingState.stableDurationMs >= REQUISITE_HOLD_TIME_MS) {
+                    executeValidatedGestureAction(aiTrackingState.stableGesture);
+                    aiTrackingState.stableDurationMs = 0; // Reset after processing action
+                }
+            } else {
+                aiTrackingState.stableDurationMs = 0;
+                aiTrackingState.stableGesture = "NONE";
+                handleStabilityProgressRing(0);
+            }
+
+            ctxOut.restore();
+        }
+
+        /**
+         * COMPONENT INITIALIZATION MANAGEMENT
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            initSnowEngine();
+
+            // Set drawing canvas dimensions explicitly to match bounding configurations
+            domNodes.outCanvas.width = 640;
+            domNodes.outCanvas.height = 480;
+
+            // Initialize MediaPipe Hands Pipeline Config
+            const handModelInstance = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            handModelInstance.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.65,
+                minTrackingConfidence: 0.65
+            });
+
+            handModelInstance.onResults(onFrameResultsHandicraft);
+
+            // Establish hardware camera streamer hook
+            const streamingCamera = new Camera(domNodes.webcam, {
+                onFrame: async () => {
+                    await handModelInstance.send({ image: domNodes.webcam });
+                },
+                width: 640,
+                height: 480
+            });
+
+            streamingCamera.start()
+                .then(() => {
+                    domNodes.telCamStatus.innerText = "AKTIF";
+                    domNodes.telCamStatus.style.color = "var(--correct-green)";
+                })
+                .catch(err => {
+                    console.error("Camera linkage fault:", err);
+                    domNodes.telCamStatus.innerText = "RALAT AKSES";
+                    alert("Gagal mengakses kamera. Sila benarkan akses kamera untuk bermain.");
+                });
+        });
+    </script>
+</body>
+</html>
